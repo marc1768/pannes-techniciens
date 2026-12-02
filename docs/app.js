@@ -5,7 +5,7 @@
 (() => {
   'use strict';
 
-  const VERSION_APPLI = 'Version 1.16';   // affichee a la connexion et dans Mon compte
+  const VERSION_APPLI = 'Version 1.17';   // affichee a la connexion et dans Mon compte
   const URL_RELAIS = 'https://pannes-techniciens.marc-dongiovanni.workers.dev';
   const DELAI_MS = 20000;
   const RAFRAICHIR_MS = 60000;
@@ -361,7 +361,7 @@
           '<div class="vide">Aucune intervention à afficher.<br>Tire vers le bas pour actualiser.</div>') +
       '</main>' +
       '<footer>' +
-        '<button aria-current="page">' + SVG('<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>') + 'Liste</button>' +
+        '<button id="b-clients">' + SVG('<path d="M3 21h18M5 21V8l7-5 7 5v13"/><path d="M9 21v-6h6v6"/>') + 'Clients</button>' +
         '<button class="btn-plus" id="b-nouvelle" aria-label="Nouvelle intervention">' +
           SVG('<path d="M12 5v14M5 12h14"/>') + '</button>' +
         '<button id="b-compte2">' + SVG('<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>') + 'Compte</button>' +
@@ -386,6 +386,117 @@
     $('b-nouvelle').addEventListener('click', vueNouvelle);
     $('b-compte').addEventListener('click', vueCompte);
     $('b-compte2').addEventListener('click', vueCompte);
+    $('b-clients').addEventListener('click', () => vueClients());
+  }
+
+  /* ---------- Écran : liste des clients (se rendre chez un client sans intervention) ---------- */
+  // Même liste que la création d'intervention (onglet « places »), avec recherche et filtre Cafés / Horeca.
+  const rechClients = { q: '', f: { c: true, z: true } };
+  async function vueClients(msg) {
+    const f = rechClients.f;
+    const casePour = (cle, texte) => {
+      const pris = !!f[cle];
+      return '<button class="filtre-lic' + (pris ? ' pris' : '') + '" data-f="' + cle + '">' +
+        '<span class="coche' + (pris ? ' prise' : '') + '">' + (pris ? SVG('<path d="M20 6L9 17l-5-5"/>') : '') + '</span>' +
+        ech(texte) + '</button>';
+    };
+    app().innerHTML =
+      '<div class="page">' +
+        '<div class="barre-haut"><button class="btn-retour" id="b-ret" aria-label="Retour à la liste">' + FLECHE + '</button>' +
+          '<h2>Clients</h2></div>' +
+        '<div style="padding:4px 16px 0;display:flex;gap:8px">' + casePour('c', 'Cafés') + casePour('z', 'Horeca') + '</div>' +
+        '<div style="padding:8px 16px"><input id="q" type="search" placeholder="Chercher un nom, une ville, une licence" ' +
+          'autocomplete="off" spellcheck="false" style="width:100%;box-sizing:border-box;height:52px;border-radius:var(--rayon);' +
+          'border:1px solid var(--bord);background:var(--doux2);padding:0 14px;font-size:1.05rem"></div>' +
+        '<div class="contenu" id="c" style="padding-top:0">' +
+          (msg ? '<div class="msg msg-err">' + ech(msg) + '</div>' : '') +
+          '<div class="chargement"><span class="tourne"></span> Chargement...</div>' +
+        '</div></div>';
+    $('b-ret').addEventListener('click', () => { vueListe(); chargerListe(); });
+    const q = $('q'); q.value = rechClients.q;
+
+    if (!listeCafes) {
+      const r = await appeler({ action: 'cafes' });
+      if (!r.ok) {
+        if (r.erreur === 'session_invalide') { router(); return; }
+        $('c').innerHTML = '<div class="msg msg-err">' + ech(dire(r.erreur)) + '</div>';
+        return;
+      }
+      listeCafes = r.cafes;
+    }
+    const genre = (lic) => (txtMaj(lic)[0] === 'Z' ? 'z' : 'c');
+    const dessiner = () => {
+      const t = (q.value || '').trim().toUpperCase();
+      rechClients.q = q.value || '';
+      let l = listeCafes.filter((x) => f[genre(x.licence)]);
+      if (t) l = l.filter((x) => (x.nom + ' ' + x.ville + ' ' + x.licence + ' ' + (x.adresse || '')).toUpperCase().indexOf(t) >= 0);
+      const nb = l.length;
+      l = l.slice(0, 60);
+      $('c').innerHTML =
+        '<div style="font-size:.82rem;color:var(--doux);padding:0 4px 2px">' +
+          (f.c || f.z ? nb + ' client' + (nb > 1 ? 's' : '') : 'Coche au moins une case') +
+          (nb > 60 ? ' · 60 affichés, affine ta recherche' : '') + '</div>' +
+        (nb ? l.map((x) => '<button class="ligne-tech" data-l="' + ech(x.licence) + '" data-n="' + ech(x.nom) + '">' +
+          '<span style="flex:1;min-width:0"><span style="display:block;font-size:1rem;font-weight:700">' + ech(x.nom) + '</span>' +
+          '<span style="display:block;font-size:.82rem;color:var(--doux)">' + ech(x.ville || '—') + ' · ' + ech(x.licence) + '</span></span>' +
+          CHEVRON + '</button>').join('')
+          : '<div class="vide">Aucun client ne correspond.</div>');
+    };
+    document.querySelector('.page').addEventListener('click', (ev) => {
+      const b = ev.target.closest('button[data-f]'); if (!b) return;
+      f[b.dataset.f] = !f[b.dataset.f];
+      vueClients();
+    });
+    q.addEventListener('input', dessiner);
+    $('c').addEventListener('click', (ev) => {
+      const b = ev.target.closest('button[data-l]'); if (!b) return;
+      const x = listeCafes.find((y) => y.licence === b.dataset.l && y.nom === b.dataset.n);
+      if (x) vueClient(x);
+    });
+    dessiner();
+  }
+
+  /* ---------- Écran : fiche d'un client (coordonnées, mini-carte, itinéraire, appel) ---------- */
+  function vueClient(x) {
+    const adresse = [x.nom, x.adresse, [x.cp, x.ville].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+    const adresseRue = [x.adresse, [x.cp, x.ville].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+    const horeca = txtMaj(x.licence)[0] === 'Z';
+    const c = horeca ? 'horeca' : 'entretien';
+    app().innerHTML =
+      '<div class="page">' +
+        '<div class="det-entete" style="border-bottom-color:var(--' + c + ');--k:var(--' + c + ');--kf:var(--' + c + '-f);--kc:var(--' + c + '-c)">' +
+          '<div class="det-haut"><button class="btn-retour" id="b-ret" aria-label="Retour aux clients">' + FLECHE + '</button>' +
+            '<span class="det-ref mono">' + ech(x.licence) + '</span></div>' +
+          '<div class="det-titre"><span class="det-ico" style="color:var(--' + c + '-l)">' +
+            SVG('<path d="M3 21h18M5 21V8l7-5 7 5v13"/><path d="M9 21v-6h6v6"/>') + '</span>' +
+            '<h1>' + ech(x.nom) + '</h1></div>' +
+          '<div class="det-sous">' + ech([horeca ? 'Horeca' : 'Café', x.ville].filter(Boolean).join(' · ')) + '</div>' +
+        '</div>' +
+        '<div class="contenu">' +
+          '<div class="carte-plan">' +
+            '<iframe title="Carte" loading="lazy" referrerpolicy="no-referrer" src="https://maps.google.com/maps?q=' + encodeURIComponent(adresse) + '&z=15&output=embed"></iframe>' +
+            '<div class="carte-adresse">' +
+              SVG('<path d="M12 21s7-6.2 7-12a7 7 0 0 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="9" r="2.5"/>') +
+              '<span style="flex:1"><span style="display:block;font-size:.75rem;color:var(--doux)">Adresse</span>' +
+              '<span style="display:block;font-size:.95rem;font-weight:600">' + ech(adresseRue || 'Adresse non renseignée') + '</span></span>' +
+            '</div>' +
+            (x.telephone ? '<a class="carte-tel" href="tel:' + ech(String(x.telephone).replace(/[^0-9+]/g, '')) + '">' +
+              SVG('<path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/>') +
+              '<span style="flex:1"><span style="display:block;font-size:.75rem;color:var(--doux)">Téléphone</span>' +
+              '<span style="display:block;font-size:.95rem;font-weight:700">' + ech(x.telephone) + '</span></span>' +
+              CHEVRON + '</a>' : '') +
+          '</div>' +
+          '<div class="itineraire">' +
+            '<a class="it-plan" href="https://maps.apple.com/?daddr=' + encodeURIComponent(adresse) + '&dirflg=d" target="_blank" rel="noopener">' +
+              SVG('<path d="M3 7l6-3 6 3 6-3v13l-6 3-6-3-6 3z"/><path d="M9 4v13M15 7v13"/>') + 'Plan</a>' +
+            '<a class="it-maps" href="https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(adresse) + '&travelmode=driving" target="_blank" rel="noopener">' +
+              SVG('<path d="M12 21s7-6.2 7-12a7 7 0 0 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="9" r="2.5"/>') + 'Maps</a>' +
+            '<a class="it-waze" href="https://www.waze.com/ul?q=' + encodeURIComponent(adresse) + '&navigate=yes" target="_blank" rel="noopener">' +
+              SVG('<circle cx="12" cy="11" r="8"/><path d="M9 10h.01M15 10h.01M9 14.5a4 4 0 0 0 6 0"/>') + 'Waze</a>' +
+          '</div>' +
+        '</div>' +
+      '</div>';
+    $('b-ret').addEventListener('click', () => vueClients());
   }
 
   async function chargerListe(forcer) {
