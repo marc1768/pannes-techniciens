@@ -5,7 +5,7 @@
 (() => {
   'use strict';
 
-  const VERSION_APPLI = 'Version 1.17';   // affichee a la connexion et dans Mon compte
+  const VERSION_APPLI = 'Version 1.18';   // affichee a la connexion et dans Mon compte
   const URL_RELAIS = 'https://pannes-techniciens.marc-dongiovanni.workers.dev';
   const DELAI_MS = 20000;
   const RAFRAICHIR_MS = 60000;
@@ -474,7 +474,7 @@
         '</div>' +
         '<div class="contenu">' +
           '<div class="carte-plan">' +
-            '<iframe title="Carte" loading="lazy" referrerpolicy="no-referrer" src="https://maps.google.com/maps?q=' + encodeURIComponent(adresse) + '&z=15&output=embed"></iframe>' +
+            '<iframe title="Carte" style="height:min(55vh,440px)" loading="lazy" referrerpolicy="no-referrer" src="https://maps.google.com/maps?q=' + encodeURIComponent(adresse) + '&z=15&output=embed"></iframe>' +
             '<div class="carte-adresse">' +
               SVG('<path d="M12 21s7-6.2 7-12a7 7 0 0 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="9" r="2.5"/>') +
               '<span style="flex:1"><span style="display:block;font-size:.75rem;color:var(--doux)">Adresse</span>' +
