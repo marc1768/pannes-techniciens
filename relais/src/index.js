@@ -127,6 +127,7 @@ export class Relais extends DurableObject {
         case 'accompagner': return await this.avecVerrou(() => this.agir('accompagner', u, req));
         case 'reserver': return await this.avecVerrou(() => this.agir('reserver', u, req));
         case 'liberer': return await this.avecVerrou(() => this.agir('liberer', u, req));
+        case 'relacher': return await this.avecVerrou(() => this.agir('relacher', u, req));
         case 'terminer': return await this.avecVerrou(() => this.agir('terminer', u, req));
         case 'fait': return await this.avecVerrou(() => this.agir('fait', u, req));
         default: return { ok: false, erreur: 'action_inconnue' };
@@ -553,6 +554,24 @@ export class Relais extends DurableObject {
         if (!reservePar) return { ok: false, erreur: 'pas_reservee' };
         await this.ecrire(ligne, pos, { 'ReservePar': '' });
         return sortie({ reservePar: '' });
+      }
+      // « Libérer » une intervention prise (05/12/2026) : établissement fermé, machine indisponible…
+      // Le technicien donne la raison dans la nature ; la panne repasse « En attente » pour tous,
+      // sans technicien, sans début ni réservation. Pushover au groupe dans la fenêtre autorisée.
+      case 'relacher': {
+        if (type === 'RAPPEL') return { ok: false, erreur: 'rappel_non_prenable' };
+        if (statut !== 'En cours') return { ok: false, erreur: 'pas_en_cours', statut };
+        if (!techniciens.includes(u.nom) && u.role !== 'admin') return { ok: false, erreur: 'pas_ton_intervention' };
+        const nature = nettoyer(req.nature, 500);
+        if (!nature) return { ok: false, erreur: 'raison_requise' };
+        const ch = { 'Statut': 'En attente', 'Technicien': '', 'Début': '', 'ReservePar': '', 'Nature de la panne': nature };
+        Object.keys(ch).forEach((k) => { if (pos[k] === undefined) delete ch[k]; });
+        await this.ecrire(ligne, pos, ch);
+        if (fenetreNotification(new Date())) {
+          this.notifier('Panne libérée par ' + u.nom,
+            txt(v[pos['Café/Salle:']]) + ' (' + txt(v[pos['Ville']]) + ')\n' + nature);
+        }
+        return sortie({ statut: 'En attente', techniciens: [] });
       }
       case 'terminer': case 'fait': {
         if (action === 'fait' && type !== 'RAPPEL') return { ok: false, erreur: 'pas_un_rappel' };
