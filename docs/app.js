@@ -5,7 +5,7 @@
 (() => {
   'use strict';
 
-  const VERSION_APPLI = 'Version 1.18';   // affichee a la connexion et dans Mon compte
+  const VERSION_APPLI = 'Version 1.19';   // affichee a la connexion et dans Mon compte
   const URL_RELAIS = 'https://pannes-techniciens.marc-dongiovanni.workers.dev';
   const DELAI_MS = 20000;
   const RAFRAICHIR_MS = 60000;
@@ -74,6 +74,8 @@
     deja_prise: 'Cette intervention vient d’être prise par quelqu’un d’autre.',
     pas_en_attente: 'Cette intervention n’est plus en attente.',
     pas_en_cours: 'Cette intervention n’est pas en cours.',
+    raison_requise: 'Indique la raison avant de libérer.',
+    pas_ton_intervention: 'Seul un technicien inscrit sur cette intervention peut la libérer.',
     deja_reservee: 'Cette intervention est déjà réservée.',
     pas_reservee: 'Cette intervention n’est pas réservée.',
     deja_inscrit: 'Tu es déjà sur cette intervention.',
@@ -807,7 +809,8 @@
         '</div>';
     } else if (i.statut === 'En cours') {
       boutons = (aMoi
-          ? '<button class="btn btn-principal" data-a="cloture">Clôturer l’intervention</button>'
+          ? '<div class="deux"><button class="btn btn-principal" data-a="cloture">Conclure</button>' +
+            '<button class="btn btn-second" data-a="relacher">Libérer</button></div>'
           : '<button class="btn btn-prendre" data-a="accompagner">Accompagner ' + ech(i.techniciens[0] || '') + '</button>') +
         (aMoi ? '' : '<div style="text-align:center;font-size:.82rem;color:var(--doux)">Ton nom sera ajouté : ' +
           ech(i.techniciens.concat([etat.moi.nom]).join(' , ')) + '</div>');
@@ -876,6 +879,7 @@
     if (act) act.addEventListener('click', async (ev) => {
       const b = ev.target.closest('button[data-a]'); if (!b) return;
       if (b.dataset.a === 'cloture') { vueCloture(i); return; }
+      if (b.dataset.a === 'relacher') { vueRelacher(i); return; }
       if (b.dataset.a === 'admin') { adm = null; vueAdmin(i); return; }
       if (etat.enCours) return;
       etat.enCours = true;
@@ -892,6 +896,62 @@
       await chargerListeSilencieuse();
       vueListe();
     });
+  }
+
+  /* ---------- Écran : libérer une intervention prise (05/12/2026) ----------
+     Établissement fermé, machine indisponible… : le technicien indique la raison dans la nature,
+     l'intervention repasse « En attente » pour tous et une alerte part au groupe (heures normales). */
+  function vueRelacher(i, msg, texte) {
+    const raisons = ['Établissement fermé', 'Machine indisponible', 'Client absent', 'Pièce à commander'];
+    const valeur = texte !== undefined ? texte : (i.nature || '');
+    app().innerHTML =
+      '<div class="page">' +
+        '<div class="barre-haut"><button class="btn-retour" id="b-ret" aria-label="Retour">' + FLECHE + '</button>' +
+          '<div><h2>Libérer l’intervention</h2>' +
+          '<div style="font-size:.82rem;color:var(--doux)">' + ech([i.cafe, i.appareil].filter(Boolean).join(' · ')) + '</div></div></div>' +
+        '<form id="f-rel" class="contenu">' +
+          (msg ? '<div class="msg msg-err">' + ech(msg) + '</div>' : '') +
+          '<div class="msg msg-info">L’intervention repassera « En attente », sans technicien. Une alerte part aux techniciens (lundi au vendredi, 9 h à 17 h).</div>' +
+          '<div class="bloc"><div class="lib">Raison rapide</div>' +
+            '<div class="puces-m" id="rr">' + raisons.map((r) => '<button type="button" class="puce-m" data-r="' + ech(r) + '">' + ech(r) + '</button>').join('') + '</div></div>' +
+          '<div class="bloc"><div class="champ"><label for="nat">Nature de la panne (avec la raison)</label>' +
+            '<textarea id="nat" rows="5" maxlength="500" required>' + ech(valeur) + '</textarea></div></div>' +
+        '</form>' +
+        '<div class="actions">' +
+          '<button class="btn btn-principal" id="b-ok">Libérer et remettre en attente</button>' +
+          '<button class="btn btn-second" id="b-annul">Annuler</button>' +
+        '</div>' +
+      '</div>';
+    const nat = $('nat');
+    const retour = () => vueDetail(i);
+    $('b-ret').addEventListener('click', retour);
+    $('b-annul').addEventListener('click', retour);
+    $('rr').addEventListener('click', (ev) => {
+      const b = ev.target.closest('button[data-r]'); if (!b) return;
+      const ajout = b.dataset.r + ' le ' + new Date().toLocaleDateString('fr-BE', { day: '2-digit', month: '2-digit' }) +
+        ' à ' + new Date().toLocaleTimeString('fr-BE', { hour: '2-digit', minute: '2-digit' }) + ' (' + etat.moi.nom + ')';
+      nat.value = (nat.value.trim() ? nat.value.trim() + ' – ' : '') + ajout;
+      nat.focus();
+    });
+    const envoyer = async () => {
+      if (etat.enCours) return;
+      const texte = nat.value.trim();
+      if (!texte) { vueRelacher(i, dire('raison_requise'), nat.value); return; }
+      etat.enCours = true;
+      const b = $('b-ok'); b.disabled = true; b.textContent = 'Libération...';
+      const r = await appeler({ action: 'relacher', horodateur: i.horodateur, ligne: i.ligne, nature: texte });
+      etat.enCours = false;
+      if (!r.ok) {
+        if (r.erreur === 'session_invalide') { router(); return; }
+        vueRelacher(i, dire(r.erreur), texte);
+        return;
+      }
+      await chargerListeSilencieuse();
+      vueListe();
+      bulle('Intervention libérée');
+    };
+    $('b-ok').addEventListener('click', envoyer);
+    $('f-rel').addEventListener('submit', (ev) => { ev.preventDefault(); envoyer(); });
   }
 
   async function chargerListeSilencieuse() {
